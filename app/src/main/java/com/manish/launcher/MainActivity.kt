@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
     private var apps = listOf<App>()
     private var pending = -1
+    private lateinit var header: LinearLayout
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun ids() = prefs.getString("widgets", "")!!.split(",").mapNotNull { it.toIntOrNull() }
@@ -53,12 +54,13 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         bar.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(Button(this).apply { text = "⚙"; setOnClickListener { menu() } }, dp(56), -2)
+        bar.addView(Button(this).apply { text = "⚙ Settings"; setOnClickListener { menu() } }, -2, -2)
         root.addView(bar)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         widgetBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(widgetBox); body.addView(grid)
+        header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(header); body.addView(widgetBox); body.addView(grid)
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 9)
@@ -76,7 +78,6 @@ class MainActivity : Activity() {
         }
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         apps = packageManager.queryIntentActivities(main, 0)
-            .filter { it.activityInfo.packageName != packageName }
             .map { App(it.loadLabel(packageManager).toString(),
                 ComponentName(it.activityInfo.packageName, it.activityInfo.name),
                 it.loadIcon(packageManager)) }
@@ -84,7 +85,23 @@ class MainActivity : Activity() {
         draw()
         startForegroundService(Intent(this, LockService::class.java))
         Info.update(this)
-        Info.fetch(applicationContext)
+        fillHeader()
+        Info.fetch(applicationContext) { runOnUiThread { fillHeader() } }
+    }
+    private fun fillHeader() {
+        header.removeAllViews()
+        fun params(width: Int, weight: Float) =
+            LinearLayout.LayoutParams(width, dp(64), weight).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+        listOf(R.layout.w_time, R.layout.w_date).forEach {
+            header.addView(layoutInflater.inflate(it, header, false), params(-1, 0f))
+        }
+        val row = LinearLayout(this)
+        listOf(R.layout.w_battery, R.layout.w_weather).forEach {
+            row.addView(layoutInflater.inflate(it, row, false), params(0, 1f))
+        }
+        header.addView(row)
+        header.findViewById<TextView>(R.id.battery).text = Info.battery(this)
+        header.findViewById<TextView>(R.id.weather).text = Info.weather(this)
     }
     override fun onNewIntent(intent: Intent?) { super.onNewIntent(intent); search.setText("") }
     @Deprecated("Deprecated in Java")
@@ -125,6 +142,7 @@ class MainActivity : Activity() {
     }
 
     private fun open(app: App) {
+        if (app.component.packageName == packageName) return menu()
         try {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -175,7 +193,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Weather city").setView(input)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putString("city", input.text.toString().trim()).apply()
-                Info.fetch(applicationContext, true)
+                Info.fetch(applicationContext, true) { runOnUiThread { fillHeader() } }
             }.show()
     }
 
